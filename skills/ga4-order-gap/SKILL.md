@@ -40,7 +40,7 @@ Add `--json` for structured output with every missing order number. The normal o
 - A gap in one payment method can be a fault. It can also be normal, if that method sends buyers to another site and many never return to the thank-you page. A test order with that method, with GA4 DebugView open, is the next check.
 - Phone, draft, in-store, marketplace and subscription renewal orders never pass the thank-you page, so they show up as missing.
 - "No clear start day found" means the data does not show one. Do not name a day anyway.
-- "Start day not checked" means dates like 11/05/2026 could be day first or month first. Ask the user for an export with dates like 2026-11-05. Do not guess the order.
+- "Start day not checked" or "Some dates were left out" means dates like 11/05/2026 or 11/05/26 could be day first or month first. If some were left out, the start day rests on the other orders only. Ask the user for an export with dates like 2026-11-05. Do not guess the order.
 - Cancelled, failed, pending and draft orders are left out of the count, and the result says how many.
 
 **The result shows where the gap is, not why.** Offer causes only as things to check.

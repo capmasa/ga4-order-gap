@@ -4,19 +4,19 @@ function parse(t){t=String(t||'').replace(/^\uFEFF/,'').split(/\r?\n/).filter(fu
  r.push(c);R.push(r);R=R.map(function(z){return z.map(function(s){return s.trim()})}).filter(function(z){return z.some(Boolean)});
  if(!R.length)return {head:[],rows:[]};var hh=R[0].join('|');R=R.filter(function(z,i){return !i||z.join('|')!==hh});var h=R[0],has=h.some(function(s){return /[a-z\u3040-\u9fff]{3}/i.test(s)})&&!(h.length===1&&/\d/.test(h[0]));return has?{head:h,rows:R.slice(1)}:{head:h.map(function(_,i){return 'column '+(i+1)}),rows:R}}
 function guess(h){function f(){for(var k=0;k<arguments.length;k++){for(var i=0;i<h.length;i++)if(arguments[k].test(h[i]))return i}return -1}
- var id=f(/^transaction[ _]?id$/i,/^order[ _]?(number|no\.?|name|#)$/i,/^order[ _]?id$/i,/^name$/i,/^(注文番号|受注番号|取引 ?ID)$/i,/order|transaction|注文|取引/i);
+ var id=f(/^transaction[ _]?id$/i,/^order[ _]?(number|no\.?|name|#)$/i,/^order[ _]?id$/i,/^(注文番号|受注番号|注文ID|取引 ?ID)$/i,/^order$/i,/^name$/i,/order|transaction|注文|取引/i);
  return {id:id<0?0:id,date:f(/^created at$/i,/^(order date|date created|注文日時?|受注日時?)$/i,/^(date|paid at)$/i,/date|created|日時|日付/i),pay:f(/^(payment method|payment method title|payment|支払い?方法|決済方法)$/i,/payment.*(method|title)|支払|決済/i),status:f(/^(financial status|order status|status|ステータス)$/i)}}
 function nid(s){return String(s||'').trim().replace(/^#/,'').replace(/^(\d+)\.0$/,'$1').toLowerCase()}
 // 11/05/2026 のような日付は、列のどこかに13以上の数があるときだけ月日の順が分かる
 function order(L){var a=0,b=0;L.forEach(function(s){var m=String(s||'').match(/^\s*(\d{1,2})[-\/.](\d{1,2})[-\/.]\d{4}/);if(m){if(+m[1]>12)a++;else if(+m[2]>12)b++}});return a&&!b?'dmy':b&&!a?'mdy':''}
 function day(s,k){s=String(s||'');var u=s.match(/^\s*(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);if(u){if(!k)return '';var M=k==='dmy'?u[2]:u[1],Q=k==='dmy'?u[1]:u[2];return u[3]+'-'+('0'+M).slice(-2)+'-'+('0'+Q).slice(-2)}var m=s.match(/(\d{4})[-\/.年](\d{1,2})[-\/.月](\d{1,2})/);if(m)return m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);var d=/[a-z]{3}/i.test(s)?new Date(s):null;return d&&!isNaN(d)?d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2):''}
 function zed(a,n,b,m){var p=(a+b)/(n+m),s=Math.sqrt(p*(1-p)*(1/n+1/m));return s?(a/n-b/m)/s:0}
-function compare(A,B,c){var o={},skip=0,seen={},off={},dl=c.date>=0?A.rows.map(function(r){return r[c.date]}):[],k=order(dl),amb=!k&&dl.some(function(s){return /^\s*\d{1,2}[-\/.]\d{1,2}[-\/.]\d{4}/.test(s||'')});
+function compare(A,B,c){var o={},skip=0,seen={},off={},dl=c.date>=0?A.rows.map(function(r){return r[c.date]}):[],k=order(dl),amb=dl.some(function(s){return s&&!day(s,k)&&/\d[-\/.]\d/.test(s)});
  // Shopifyは商品ごとに1行で、状態は1行目だけ。同じ注文のどれかの行が取消なら、注文ごと除く
  if(c.status>=0)A.rows.forEach(function(r){if(/cancel|void|fail|pending|draft|キャンセル|未払/i.test(r[c.status]||''))off[nid(r[c.id])]=1});
  A.rows.forEach(function(r){var i=nid(r[c.id]);if(!i)return;if(off[i]){if(!seen[i])skip++;seen[i]=1;return}
   var x=o[i]||(o[i]={day:'',pay:''});if(c.date>=0&&!x.day)x.day=day(r[c.date],k);if(c.pay>=0&&!x.pay)x.pay=r[c.pay]||''});
- var t={},ex=0,dup=0,qi=-1;B.head.forEach(function(h,i){if(i!==c.tid&&/purchase|event count|購入/i.test(h)&&!/revenue|item|収益|アイテム|商品/i.test(h)&&qi<0)qi=i});
+ var t={},ex=0,dup=0,qi=-1;B.head.forEach(function(h,i){if(i!==c.tid&&qi<0&&/^(e-?commerce purchases|purchases|event count|e ?コマース購入数?|イベント数)$/i.test(h))qi=i});if(qi<0)B.head.forEach(function(h,i){if(i!==c.tid&&/purchase|event count|購入/i.test(h)&&!/revenue|item|purchaser|user|rate|収益|アイテム|商品|購入者|ユーザー|率/i.test(h)&&qi<0)qi=i});
  B.rows.forEach(function(r){var i=nid(r[c.tid]);if(!i||/^(\(not set\)|\(other\)|totals?|grand total|合計)$/.test(i))return;t[i]=(t[i]||0)+(qi>=0?parseFloat(String(r[qi]).replace(/,/g,''))||0:1)});
  Object.keys(t).forEach(function(i){if(!o[i]&&!seen[i])ex++;else if(t[i]>1)dup++});
  var K=Object.keys(o),miss=K.filter(function(i){return !t[i]}),G={},D={};
@@ -31,7 +31,7 @@ function report(r){if(!r.total)return 'No order numbers found. Check the order n
  if(!r.hit)return 'None of the '+r.total+' order numbers match a GA4 transaction ID ('+r.ga+' in GA4).\nThis usually means the two files use different numbers, for example the order name in one and an internal ID in the other. Pick another column and compare again. If the numbers do look the same, GA4 has none of these purchases.';
  var L=['GA4 has '+r.hit+' of '+r.total+' orders ('+pc(r.hit,r.total)+'). '+r.miss.length+' missing.'];if(r.days.length)L.push('Orders from '+r.days[0]+' to '+r.days[r.days.length-1]+'.');
  if([10,25,50,100,250,500].indexOf(r.ga)>=0||[10,25,50,100,250,500].indexOf(r.rows)>=0)L.push('Check this first: the GA4 file has exactly '+([10,25,50,100,250,500].indexOf(r.ga)>=0?r.ga:r.rows)+' rows, so it may have been cut off. Set "Show rows" to 500, or export shorter date ranges.');
- L.push('');if(r.drop)L.push('Started around '+r.drop.day+': '+r.drop.ah+' of '+r.drop.an+' ('+pc(r.drop.ah,r.drop.an)+') before, '+r.drop.bh+' of '+r.drop.bn+' ('+pc(r.drop.bh,r.drop.bn)+') from that day on.');else if(r.days.length>1)L.push('No clear start day found.');if(r.amb)L.push('Start day not checked: dates like 11/05/2026 could be day first or month first. Use dates like 2026-11-05.');
+ L.push('');if(r.drop)L.push('Started around '+r.drop.day+': '+r.drop.ah+' of '+r.drop.an+' ('+pc(r.drop.ah,r.drop.an)+') before, '+r.drop.bh+' of '+r.drop.bn+' ('+pc(r.drop.bh,r.drop.bn)+') from that day on.');else if(r.days.length>1)L.push('No clear start day found.');if(r.amb)L.push((r.days.length?'Some dates were left out':'Start day not checked')+': dates like 11/05/2026 or 11/05/26 could be day first or month first. Use dates like 2026-11-05.');
  if(r.pays.length>1){L.push('By payment method:');r.pays.forEach(function(p){L.push('- '+p.name+': '+p.hit+' of '+p.n+' in GA4 ('+pc(p.hit,p.n)+')'+(p.bad?'  <- much lower than the others':p.n<10?'  (too few to judge)':''))})}
  if(r.dup)L.push('Counted more than once in GA4: '+r.dup+' orders.');if(r.extra)L.push('In GA4 but not in the order file: '+r.extra+'. Check that the dates match.');if(r.skip)L.push('Left out (cancelled, failed, pending or draft): '+r.skip+'.');
  if(r.miss.length)L.push('','Missing order numbers'+(r.miss.length>30?' (first 30)':'')+': '+r.miss.slice(0,30).join(', '));return L.join('\n')}

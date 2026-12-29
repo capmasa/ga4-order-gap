@@ -129,9 +129,9 @@ function run(argv) {
   if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
   if (c.pay < 0 && !o['payment-col']) notes.push('No payment method column found, so there is no split by payment method. Add --payment-col if the file has one.');
   if (c.date >= 0) {
-    // Dates like 11/05/2026 with no clear order are explained in the report itself.
-    const known = dateOrder(A.rows.map(x => x[c.date])) || 'mdy';
-    const bad = A.rows.filter(x => x[c.date] && !day(x[c.date], known)).length;
+    // The report itself explains dates like 11/05/26. This covers the rest, such as 20261105.
+    const known = dateOrder(A.rows.map(x => x[c.date]));
+    const bad = A.rows.filter(x => x[c.date] && !day(x[c.date], known) && !/\d[-/.]\d/.test(x[c.date])).length;
     if (bad) notes.push(`${bad} rows have a date in ${quote(A.head[c.date])} that could not be read, so the start day leaves them out. Use dates like 2026-11-05.`);
   }
 
@@ -150,7 +150,7 @@ function run(argv) {
     columns: used,
     orders: { total: r.total, inGa4: r.hit, missing: r.miss.length, leftOut: r.skip },
     dates: r.days.length ? { first: r.days[0], last: r.days[r.days.length - 1] } : null,
-    datesAmbiguous: r.amb,
+    someDatesNotRead: r.amb,
     startDay: r.drop && {
       day: r.drop.day,
       before: { inGa4: r.drop.ah, orders: r.drop.an },

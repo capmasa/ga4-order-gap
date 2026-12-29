@@ -76,7 +76,8 @@ Give a column by name or by position (1 is the first). Without these, columns ar
 - Phone, draft, in-store, marketplace and subscription renewal orders never pass the thank-you page, so they show up as missing. So do purchases that reached GA4 without a transaction ID.
 - A payment method that sends buyers to another site can have a gap without being broken, if many never return to the thank-you page.
 - If the store and GA4 use different time zones, orders around midnight on the first and last day may not line up.
-- Dates such as `11/05/2026` are read only if a number above 12 somewhere in the column shows which part is the day. Otherwise it gives no start day and says why. Dates such as `2026-11-05` always work.
+- Dates such as `11/05/2026` are read only if a number above 12 somewhere in the column shows which part is the day. Dates with a two-digit year are never read. The result says when dates were left out. Dates such as `2026-11-05` always work.
+- If the GA4 file has an "Event count" column before "Ecommerce purchases", other events with the same transaction ID, such as refunds, can show up as "Counted more than once". Export only "Ecommerce purchases" to avoid this.
 - Cancelled, failed, pending and draft orders are left out, not checked. The result says how many.
 
 ## Who made this

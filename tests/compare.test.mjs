@@ -31,7 +31,7 @@ test('the calculation is the shared source of the web page, unchanged', () => {
   // SHA-256 of the web page's source file for the calculation, 2026-12-29
   const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
   const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
-  assert.equal(hash, '31af7fa5dc6ccd8eb35d0b89ac28891ddc7787b6c1d84705f53b077ff2ca5fd3');
+  assert.equal(hash, '09a43c62c0631863b320477f1b33c78022609b9361f9810602513590dcf0b795');
 });
 
 test('the example gives the text the web page gives', () => {
@@ -134,7 +134,7 @@ test('several GA4 files are read as one', () => {
   fails(cli(orders, one, file('Date,Transaction ID\n2026-11-01,2\n')), /different columns/);
 });
 
-// Regression tests for six mistakes in the first version of the calculation.
+// Regression tests for mistakes in earlier versions of the calculation.
 test('1: a cancelled order with several rows is left out once', () => {
   const ga4 = file(GA + '1,1\n');
   const after = json(file('Name,Financial Status\n#1,paid\n#1,\n#2,voided\n#2,\n#2,\n'), ga4);
@@ -155,13 +155,13 @@ test('3: day and month order comes from a number above 12, or no start day is gi
   assert.deepEqual(dates('11/05/2026', '11/13/2026').dates, { first: '2026-11-05', last: '2026-11-13' });
   assert.deepEqual(dates('05/11/2026 10:00', '13/11/2026 10:00').dates, { first: '2026-11-05', last: '2026-11-13' });
   for (const r of [dates('11/05/2026', '11/06/2026'), dates('13/11/2026', '11/13/2026')]) {
-    assert.equal(r.datesAmbiguous, true);
+    assert.equal(r.someDatesNotRead, true);
     assert.equal(r.dates, null);
     assert.equal(r.startDay, null);
     assert.match(r.report, /Start day not checked: .*day first or month first/);
     assert.doesNotMatch(r.notes.join(), /could not be read/);
   }
-  assert.match(dates('11/05/26', '11/13/26').notes.join(), /2 rows have a date in "Date" that could not be read/);
+  assert.match(dates('20261105', '20261113').notes.join(), /2 rows have a date in "Date" that could not be read/);
 });
 
 test('4: a file with only separators is called empty', () => {
@@ -178,4 +178,39 @@ test('6: "Created at" is chosen over an earlier "Paid at"', () => {
   const r = json(file('Name,Paid at,Created at\n#1,2026-11-09,2026-11-01\n'), file(GA + '1,1\n'));
   assert.equal(r.columns.date, 'Created at');
   assert.deepEqual(r.dates, { first: '2026-11-01', last: '2026-11-01' });
+});
+
+test('7: an order number column is chosen over a customer "Name" in more files', () => {
+  for (const column of ['注文番号', '注文ID', 'Order']) {
+    const r = json(file(`Name,${column}\nMade Up,1\nSomeone Else,2\n`), file(GA + '1,1\n'));
+    assert.equal(r.columns.order, column);
+    assert.deepEqual(r.missingOrderNumbers, ['2']);
+  }
+});
+
+test('8: dates with a two-digit year are not read, and the report says why', () => {
+  const r = json(file('Order ID,Date\n1,11/05/26\n2,11/13/26\n'), file(GA + '1,1\n'));
+  assert.equal(r.dates, null);
+  assert.equal(r.startDay, null);
+  assert.match(r.report, /Start day not checked: .*11\/05\/26/);
+  assert.doesNotMatch(r.notes.join(), /could not be read/);
+});
+
+test('9: a start day and "not checked" are never reported together', () => {
+  let orders = 'Order ID,Date\n', ga4 = GA;
+  for (let i = 0; i < 60; i++) {
+    orders += `${i + 1},${i === 59 ? '11/05/2026' : `2026-11-${String(1 + Math.floor(i / 3)).padStart(2, '0')}`}\n`;
+    if (i < 30) ga4 += `${i + 1},1\n`;
+  }
+  const r = json(file(orders), file(ga4));
+  assert.equal(r.startDay.day, '2026-11-11');
+  assert.match(r.report, /Started around 2026-11-11.*\nSome dates were left out: /);
+  assert.doesNotMatch(r.report, /Start day not checked/);
+});
+
+test('10: "First time purchasers" is not read as the number of purchases', () => {
+  const orders = file('Order ID\n1\n2\n');
+  const r = json(orders, file('Transaction ID,First time purchasers,Ecommerce purchases\n1,1,1\n2,0,1\n'));
+  assert.deepEqual(r.orders, { total: 2, inGa4: 2, missing: 0, leftOut: 0 });
+  assert.equal(json(orders, file('Transaction ID,First time purchasers\n1,1\n2,0\n')).orders.missing, 0);
 });
