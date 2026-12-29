@@ -42,6 +42,13 @@ Claude Code:
 /plugin install ga4-order-gap@ga4-order-gap
 ```
 
+Codex, in a terminal:
+
+```
+codex plugin marketplace add capmasa/ga4-order-gap
+codex plugin add ga4-order-gap@ga4-order-gap
+```
+
 Other agents: copy the folder `skills/ga4-order-gap` into your agent's skills folder.
 
 Then give it the two file paths and ask: *"Which orders are missing from GA4?"*
