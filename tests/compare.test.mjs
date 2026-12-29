@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sample } from '../skills/ga4-order-gap/scripts/core.mjs';
+import { parse, sample } from '../skills/ga4-order-gap/scripts/core.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scripts = join(root, 'skills/ga4-order-gap/scripts');
@@ -27,11 +27,11 @@ const fails = (r, pattern) => {
 const example = n => join(root, 'examples', n);
 const GA = 'Transaction ID,Ecommerce purchases\n';
 
-test('the calculation is the code of the web page, unchanged', () => {
-  // SHA-256 of the same functions in https://tsukaeru-check.vercel.app/ordercheck on 2026-12-29
+test('the calculation is the shared source of the web page, unchanged', () => {
+  // SHA-256 of the web page's source file for the calculation, 2026-12-29
   const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
   const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
-  assert.equal(hash, 'b95bd873973cfa6386d0b6db0533b5836a258193fba5928591f46cad4dd71c29');
+  assert.equal(hash, '31af7fa5dc6ccd8eb35d0b89ac28891ddc7787b6c1d84705f53b077ff2ca5fd3');
 });
 
 test('the example gives the text the web page gives', () => {
@@ -61,7 +61,7 @@ test('finds the columns of Shopify and WooCommerce exports', () => {
     '#1001,a@example.com,,,,2026-11-01 10:00:00 +0000,Plate,,,\n' +
     '#1002,b@example.com,paid,2026-11-02 10:00:00 +0000,10,2026-11-02 10:00:00 +0000,Cup,Made Up,Card,9002\n');
   const s = json(shopify, ga4);
-  assert.deepEqual(s.columns, { order: 'Name', date: 'Paid at', payment: 'Payment Method', status: 'Financial Status', ga4: 'Transaction ID' });
+  assert.deepEqual(s.columns, { order: 'Name', date: 'Created at', payment: 'Payment Method', status: 'Financial Status', ga4: 'Transaction ID' });
   assert.deepEqual(s.missingOrderNumbers, ['1002']);
   const woo = file('Date,Order #,N. Revenue (formatted),Status,Customer,Customer type,Product(s),Items sold,Coupon(s),Net Sales,Attribution,Payment method\n' +
     '2026-11-01 10:00:00,5001,$10,completed,Made Up,new,1× Cup,1,,10,Direct,Card\n' +
@@ -92,7 +92,7 @@ test('a missing column is named, with the fix', () => {
 
 test('personal details in the file are not repeated', () => {
   const ga4 = file(GA + '1,1\n');
-  const names = cli(file('Order ID,Name,Email\n1,Made Up,a@example.com\n2,Someone Else,b@example.com\n'), ga4);
+  const names = cli(file('Name,Email\nMade Up,a@example.com\nSomeone Else,b@example.com\n'), ga4);
   fails(names, /"Name" .* does not hold order numbers/);
   const headless = cli(file('77,Made Up,a@example.com\n78,Someone Else,b@example.com\n'), ga4);
   fails(headless, /does not look like column names/);
@@ -134,9 +134,48 @@ test('several GA4 files are read as one', () => {
   fails(cli(orders, one, file('Date,Transaction ID\n2026-11-01,2\n')), /different columns/);
 });
 
-test('says so when dates cannot be read or a cancelled order is still counted', () => {
+// Regression tests for six mistakes in the first version of the calculation.
+test('1: a cancelled order with several rows is left out once', () => {
   const ga4 = file(GA + '1,1\n');
-  assert.match(json(file('Order ID,Date\n1,11/05/2026\n'), ga4).notes.join(), /1 rows have a date in "Date" that could not be read/);
-  const multi = json(file('Name,Financial Status\n#1,paid\n#2,voided\n#2,\n'), ga4);
-  assert.match(multi.notes.join(), /1 cancelled.* still counted/);
+  const after = json(file('Name,Financial Status\n#1,paid\n#1,\n#2,voided\n#2,\n#2,\n'), ga4);
+  assert.deepEqual(after.orders, { total: 1, inGa4: 1, missing: 0, leftOut: 1 });
+  const before = json(file('Name,Financial Status\n#1,paid\n#2,\n#2,voided\n'), ga4);
+  assert.deepEqual(before.orders, { total: 1, inGa4: 1, missing: 0, leftOut: 1 });
+});
+
+test('2: "Order ID" is chosen over a customer "Name"', () => {
+  const r = json(file('Name,Order ID\nMade Up,1\nSomeone Else,2\n'), file(GA + '1,1\n'));
+  assert.equal(r.columns.order, 'Order ID');
+  assert.deepEqual(r.missingOrderNumbers, ['2']);
+});
+
+test('3: day and month order comes from a number above 12, or no start day is given', () => {
+  const ga4 = file(GA + '1,1\n');
+  const dates = (a, b) => json(file(`Order ID,Date\n1,${a}\n2,${b}\n`), ga4);
+  assert.deepEqual(dates('11/05/2026', '11/13/2026').dates, { first: '2026-11-05', last: '2026-11-13' });
+  assert.deepEqual(dates('05/11/2026 10:00', '13/11/2026 10:00').dates, { first: '2026-11-05', last: '2026-11-13' });
+  for (const r of [dates('11/05/2026', '11/06/2026'), dates('13/11/2026', '11/13/2026')]) {
+    assert.equal(r.datesAmbiguous, true);
+    assert.equal(r.dates, null);
+    assert.equal(r.startDay, null);
+    assert.match(r.report, /Start day not checked: .*day first or month first/);
+    assert.doesNotMatch(r.notes.join(), /could not be read/);
+  }
+  assert.match(dates('11/05/26', '11/13/26').notes.join(), /2 rows have a date in "Date" that could not be read/);
+});
+
+test('4: a file with only separators is called empty', () => {
+  assert.deepEqual(parse(',,\n,,'), { head: [], rows: [] });
+  fails(cli(file(',,\n,,\n'), file(GA + '1,1\n')), /is empty/);
+});
+
+test('5: "Items purchased" is not read as the number of purchases', () => {
+  const r = json(file('Order ID\n1\n2\n'), file('Transaction ID,Items purchased,Ecommerce purchases\n1,3,1\n2,1,2\n'));
+  assert.equal(r.ga4.countedMoreThanOnce, 1);
+});
+
+test('6: "Created at" is chosen over an earlier "Paid at"', () => {
+  const r = json(file('Name,Paid at,Created at\n#1,2026-11-09,2026-11-01\n'), file(GA + '1,1\n'));
+  assert.equal(r.columns.date, 'Created at');
+  assert.deepEqual(r.dates, { first: '2026-11-01', last: '2026-11-01' });
 });

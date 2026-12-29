@@ -4,7 +4,7 @@
 import { readFileSync } from 'fs';
 import { basename } from 'path';
 import * as util from 'util';
-import { parse, guess, nid, day, compare, report } from './core.mjs';
+import { parse, guess, order as dateOrder, day, compare, report } from './core.mjs';
 
 const HELP = `Usage: node compare.mjs orders.csv ga4.csv [more-ga4.csv ...] [options]
 
@@ -36,9 +36,8 @@ function read(path) {
 }
 
 function table(text, name) {
-  // core.mjs cannot handle a file with nothing but separators.
-  if (!/[^\s,;"]/.test(text)) fail(`${name} is empty. Export it again with at least one row.`);
   const t = parse(text);
+  if (!t.head.length) fail(`${name} is empty. Export it again with at least one row.`);
   if (!t.rows.length) fail(`${name} has no rows below the column names. Export it again for dates that have orders.`);
   return t;
 }
@@ -130,14 +129,10 @@ function run(argv) {
   if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
   if (c.pay < 0 && !o['payment-col']) notes.push('No payment method column found, so there is no split by payment method. Add --payment-col if the file has one.');
   if (c.date >= 0) {
-    const bad = A.rows.filter(x => x[c.date] && !day(x[c.date])).length;
+    // Dates like 11/05/2026 with no clear order are explained in the report itself.
+    const known = dateOrder(A.rows.map(x => x[c.date])) || 'mdy';
+    const bad = A.rows.filter(x => x[c.date] && !day(x[c.date], known)).length;
     if (bad) notes.push(`${bad} rows have a date in ${quote(A.head[c.date])} that could not be read, so the start day leaves them out. Use dates like 2026-11-05.`);
-  }
-  if (c.status >= 0) {
-    const rowsOf = new Map();
-    for (const x of A.rows) { const i = nid(x[c.id]); if (i) rowsOf.set(i, [...(rowsOf.get(i) || []), x[c.status] || '']); }
-    const both = [...rowsOf.values()].filter(s => s.includes('') && s.some(v => /cancel|void|fail|pending|draft|キャンセル|未払/i.test(v))).length;
-    if (both) notes.push(`${both} cancelled, failed, pending or draft orders have extra rows with no status. They are still counted as orders, and usually show up as missing.`);
   }
 
   const name = (t, i) => i < 0 ? null : t.head[i];
@@ -155,6 +150,7 @@ function run(argv) {
     columns: used,
     orders: { total: r.total, inGa4: r.hit, missing: r.miss.length, leftOut: r.skip },
     dates: r.days.length ? { first: r.days[0], last: r.days[r.days.length - 1] } : null,
+    datesAmbiguous: r.amb,
     startDay: r.drop && {
       day: r.drop.day,
       before: { inGa4: r.drop.ah, orders: r.drop.an },
