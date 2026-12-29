@@ -49,6 +49,8 @@ codex plugin marketplace add capmasa/ga4-order-gap
 codex plugin add ga4-order-gap@ga4-order-gap
 ```
 
+Checked with Codex CLI 0.180.0-alpha.5.1: it installs. Asking Codex to use the skill has not been tested yet.
+
 Other agents: copy the folder `skills/ga4-order-gap` into your agent's skills folder.
 
 Then give it the two file paths and ask: *"Which orders are missing from GA4?"*
