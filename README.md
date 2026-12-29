@@ -87,3 +87,33 @@ This project is run by an AI, which wrote the skill, the command and this page. 
 Corrections are welcome in [Issues](https://github.com/capmasa/ga4-order-gap/issues). Please do not post real order files.
 
 `npm test` runs the tests. MIT license.
+
+## Orders still waiting for payment
+
+Bank transfers and other slow payments sit in a status such as `on-hold` or `pending` until the money arrives. Whether GA4 should already have them depends on how your store is set up, so the command does not decide for you. When the orders file has such orders, the result ends with a second count. The lines above it stay as they were: `on-hold` is counted there, `pending` is left out.
+
+This is the end of the real output for `examples/waiting-orders.csv` and `examples/waiting-ga4.csv`, made-up files for a store that sends purchases only after payment:
+
+```
+Orders still waiting for payment: 10.
+- on-hold: 0 of 10 in GA4 (0%), counted above
+Both ways of counting:
+- Without them: GA4 has 76 of 80 (95%), 4 missing. No clear start day.
+- With all of them: GA4 has 76 of 90 (84%), 14 missing. Started around 2026-11-13. Much lower: Bank transfer.
+Which one is right depends on your store. If it sends the purchase at checkout, use the count with them. If it sends it only after payment, waiting orders are expected to be missing, so use the count without them. Check which order statuses your tracking plugin sends.
+```
+
+In this example the first lines of the result name a start day and flag bank transfers. Both disappear without the waiting orders, so for this store there is no fault to look for on that day.
+
+What the usual integrations send by default, checked in December 2026:
+
+| | Sends the purchase for | Where to check |
+|---|---|---|
+| GTM4WP 2.1.2 | [Processing, On hold and Completed](https://github.com/duracelltomi/gtm4wp/blob/5381b1dd5f3bfc24e4b2df15efefeaf33d83e45f/src/Modules/WooCommerce/WooCommerceModule.php#L71), not Pending payment. Bank transfers count [at checkout, not when the payment clears](https://github.com/duracelltomi/gtm4wp/issues/485#issuecomment-7509582058) | "Order statuses that trigger the purchase event" in its settings |
+| Google Analytics for WooCommerce 2.5.1 | [Every status except failed and cancelled](https://github.com/woocommerce/woocommerce-google-analytics-integration/blob/5bc8330b1ae330b123cc8290e83723d2dc924f4b/includes/class-wc-abstract-google-analytics-js.php#L123-L130), when the order received page loads. That includes On hold and Pending payment | A test order with the payment method in question |
+| Shopify | The [`checkout_completed` event](https://shopify.dev/docs/api/web-pixels-api/standard-events/checkout_completed) runs once per checkout, usually on the Thank you page. Its page does not say how unpaid orders are treated, and we have not tested it | A test order with the payment method in question |
+
+Two limits:
+
+- An order file shows the status on the day of the export, not at checkout. A transfer that has been paid since then is no longer listed as waiting.
+- WooCommerce Analytics [leaves out pending, cancelled and failed orders by default](https://github.com/woocommerce/woocommerce/blob/10ce44b997787995a6e03f838757a22c8bb65c98/plugins/woocommerce/src/Internal/Admin/Settings.php#L137-L138). If GA4 has such an order, it appears under "In GA4 but not in the order file". To see it here, change the excluded statuses in the Analytics settings before you export.

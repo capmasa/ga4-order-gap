@@ -52,3 +52,12 @@ Use the same dates for both, and leave out the last two days, because GA4 may st
 - **Shopify:** Orders > Export, as CSV. Several rows per order are fine.
 - **WooCommerce:** Analytics > Orders > Download. Older versions may not include the payment method.
 - **GA4:** Explore > blank exploration. Add the dimension "Transaction ID" to Rows and the metric "Ecommerce purchases" to Values. Set "Show rows" to 500, because the export holds only the rows on screen. Export as CSV. With more than 500 orders, export shorter date ranges and pass all the files.
+
+## Orders still waiting for payment
+
+If the result has a part called "Orders still waiting for payment", the store has orders in a status such as `on-hold` or `pending`. The lines above that part count `on-hold` and leave out `pending`. The part itself gives the numbers both without and with all of them.
+
+- Which count is right depends on when the store sends the purchase. Do not choose for the user. Give both numbers and ask: does the store send it at checkout, or only after payment?
+- **Compare the start day and the "much lower" payment method in both counts before you report them.** If they appear only with the waiting orders, say that they may just be unpaid orders and not a fault.
+- Where to check: in GTM4WP, the setting "Order statuses that trigger the purchase event" (by default Processing, On hold and Completed). Google Analytics for WooCommerce sends every status except failed and cancelled. For Shopify, or if unsure, place a test order with that payment method.
+- An order file shows the status on the day of the export. WooCommerce Analytics leaves out pending, cancelled and failed orders by default, so one that GA4 has shows up under "In GA4 but not in the order file".

@@ -1,0 +1,16 @@
+GA4 has 76 of 90 orders (84%). 14 missing.
+Orders from 2026-11-01 to 2026-11-18.
+
+Started around 2026-11-13: 57 of 60 (95%) before, 19 of 30 (63%) from that day on.
+By payment method:
+- Bank transfer: 19 of 30 in GA4 (63%)  <- much lower than the others
+- Card: 57 of 60 in GA4 (95%)
+
+Missing order numbers: 5008, 5028, 5048, 5061, 5064, 5067, 5068, 5070, 5073, 5076, 5079, 5082, 5085, 5088
+
+Orders still waiting for payment: 10.
+- on-hold: 0 of 10 in GA4 (0%), counted above
+Both ways of counting:
+- Without them: GA4 has 76 of 80 (95%), 4 missing. No clear start day.
+- With all of them: GA4 has 76 of 90 (84%), 14 missing. Started around 2026-11-13. Much lower: Bank transfer.
+Which one is right depends on your store. If it sends the purchase at checkout, use the count with them. If it sends it only after payment, waiting orders are expected to be missing, so use the count without them. Check which order statuses your tracking plugin sends.
