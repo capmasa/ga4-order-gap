@@ -4,7 +4,7 @@
 import { readFileSync } from 'fs';
 import { basename } from 'path';
 import * as util from 'util';
-import { parse, guess, order as dateOrder, day, compare, report } from './core.mjs';
+import { parse, guess, order as dateOrder, day, compare, report, waiting, waitText } from './core.mjs';
 
 const HELP = `Usage: node compare.mjs orders.csv ga4.csv [more-ga4.csv ...] [options]
 
@@ -124,6 +124,8 @@ function run(argv) {
     tid: ga4Column(B, o['ga4-col'], ga4Name),
   };
   const r = compare(A, B, c);
+  const w = waiting(A, B, c), waitLines = waitText(w);
+  const text = report(r) + (waitLines && '\n\n' + waitLines);
 
   if (looksLikeData(A.head)) notes.push(`The first line of ${ordersName} was taken as column names, but it looks like an order. That order is not counted.`);
   if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
@@ -138,12 +140,18 @@ function run(argv) {
   const name = (t, i) => i < 0 ? null : t.head[i];
   const used = { order: name(A, c.id), date: name(A, c.date), payment: name(A, c.pay), status: name(A, c.status), ga4: name(B, c.tid) };
   if (!o.json) {
-    console.log(report(r));
+    console.log(text);
     const list = [used.order, used.date, used.payment, used.status].filter(x => x !== null).map(quote).join(', ');
     console.error(`\nColumns used: ${list} in ${ordersName}; ${quote(used.ga4)} in ${ga4Name}.`);
     for (const n of notes) console.error('Note: ' + n);
     return;
   }
+  const startDay = x => x.drop && {
+    day: x.drop.day,
+    before: { inGa4: x.drop.ah, orders: x.drop.an },
+    from: { inGa4: x.drop.bh, orders: x.drop.bn },
+  };
+  const count = x => ({ total: x.total, inGa4: x.hit, missing: x.miss.length, startDay: startDay(x), muchLower: x.pays.filter(p => p.bad).map(p => p.name) });
   // With no match at all the wrong column may have been read, so its values are not listed.
   if (r.total && !r.hit) notes.push('No order number matches, so the numbers are not listed. The two files may use different numbers.');
   console.log(JSON.stringify({
@@ -151,16 +159,18 @@ function run(argv) {
     orders: { total: r.total, inGa4: r.hit, missing: r.miss.length, leftOut: r.skip },
     dates: r.days.length ? { first: r.days[0], last: r.days[r.days.length - 1] } : null,
     someDatesNotRead: r.amb,
-    startDay: r.drop && {
-      day: r.drop.day,
-      before: { inGa4: r.drop.ah, orders: r.drop.an },
-      from: { inGa4: r.drop.bh, orders: r.drop.bn },
-    },
+    startDay: startDay(r),
     paymentMethods: r.pays.map(p => ({ name: p.name, inGa4: p.hit, orders: p.n, muchLower: p.bad, tooFewToJudge: p.n < 10 })),
+    statuses: w ? w.statuses.map(s => ({ name: s.name, inGa4: s.hit, orders: s.n, waitingForPayment: s.wait, countedAbove: s.counted })) : null,
+    waitingForPayment: w && w.n ? {
+      orders: w.n, inGa4: w.hit, missing: w.miss.length,
+      missingOrderNumbers: w.withAll.hit ? w.miss : [],
+      withoutThem: count(w.without), withAllOfThem: count(w.withAll),
+    } : null,
     ga4: { rows: r.rows, transactionIds: r.ga, notInOrders: r.extra, countedMoreThanOnce: r.dup },
     missingOrderNumbers: r.hit ? r.miss : [],
     notes,
-    report: report(r),
+    report: text,
   }, null, 2));
 }
 

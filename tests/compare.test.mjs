@@ -28,10 +28,10 @@ const example = n => join(root, 'examples', n);
 const GA = 'Transaction ID,Ecommerce purchases\n';
 
 test('the calculation is the shared source of the web page, unchanged', () => {
-  // SHA-256 of the web page's source file for the calculation, 2026-12-29
+  // SHA-256 of the calculation. The web page uses the same code, so change both together.
   const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
   const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
-  assert.equal(hash, '09a43c62c0631863b320477f1b33c78022609b9361f9810602513590dcf0b795');
+  assert.equal(hash, 'f45541a12543926a3a66e573f0e32aa6713004a482547e66578aead187431925');
 });
 
 test('the example gives the text the web page gives', () => {
@@ -213,4 +213,68 @@ test('10: "First time purchasers" is not read as the number of purchases', () =>
   const r = json(orders, file('Transaction ID,First time purchasers,Ecommerce purchases\n1,1,1\n2,0,1\n'));
   assert.deepEqual(r.orders, { total: 2, inGa4: 2, missing: 0, leftOut: 0 });
   assert.equal(json(orders, file('Transaction ID,First time purchasers\n1,1\n2,0\n')).orders.missing, 0);
+});
+
+// Orders waiting for payment. 90 made-up orders, 5 a day. Every third is a bank
+// transfer, and the 10 transfers of the last 6 days are not paid yet.
+const shop = (status, statusOfRest = 'processing') => Array.from({ length: 90 }, (_, i) => {
+  const d = 1 + Math.floor(i / 5), bank = i % 3 === 0;
+  return { n: 5001 + i, day: `2026-11-${String(d).padStart(2, '0')}`, pay: bank ? 'Bank transfer' : 'Card', status: bank && d > 12 ? status : statusOfRest };
+});
+const ordersFile = list => file('Date,Order #,Status,Payment method\n' + list.map(o => `${o.day},${o.n},${o.status},${o.pay}\n`).join(''));
+const ga4File = list => file(GA + list.map(o => `${o.n},1\n`).join(''));
+const isPaid = o => o.status === 'processing';
+
+test('waiting: the example matches its saved output', () => {
+  const r = cli(example('waiting-orders.csv'), example('waiting-ga4.csv'));
+  assert.equal(r.out, readFileSync(example('waiting-output.txt'), 'utf8'));
+  assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes(r.out.slice(r.out.indexOf('Orders still waiting')).trim()));
+});
+
+test('waiting: on-hold, store sends at checkout', () => {
+  const list = shop('on-hold'), r = json(ordersFile(list), ga4File(list));
+  assert.deepEqual(r.orders, { total: 90, inGa4: 90, missing: 0, leftOut: 0 });
+  assert.match(r.report, /- on-hold: 10 of 10 in GA4 \(100%\), counted above/);
+});
+
+test('waiting: on-hold, store sends after payment', () => {
+  const list = shop('on-hold'), r = json(ordersFile(list), ga4File(list.filter(isPaid)));
+  // The first count is as before: it names a day and a payment method.
+  assert.deepEqual(r.orders, { total: 90, inGa4: 80, missing: 10, leftOut: 0 });
+  assert.equal(r.startDay.day, '2026-11-13');
+  assert.deepEqual(r.waitingForPayment.withoutThem, { total: 80, inGa4: 80, missing: 0, startDay: null, muchLower: [] });
+  assert.deepEqual(r.waitingForPayment.withAllOfThem.muchLower, ['Bank transfer']);
+  assert.equal(r.waitingForPayment.missingOrderNumbers.length, 10);
+});
+
+test('waiting: pending orders that GA4 has, or does not have, are told apart', () => {
+  const list = shop('pending'), orders = ordersFile(list);
+  const sent = json(orders, ga4File(list)), unsent = json(orders, ga4File(list.filter(isPaid)));
+  for (const r of [sent, unsent]) {
+    assert.deepEqual(r.orders, { total: 80, inGa4: 80, missing: 0, leftOut: 10 });
+    assert.equal(r.ga4.notInOrders, 0);
+  }
+  assert.match(sent.report, /- pending: 10 of 10 in GA4 \(100%\), left out above/);
+  assert.match(unsent.report, /- pending: 0 of 10 in GA4 \(0%\), left out above/);
+  assert.equal(unsent.waitingForPayment.withAllOfThem.missing, 10);
+});
+
+test('waiting: a Shopify order with several rows counts once', () => {
+  const orders = file('Name,Financial Status,Payment Method\n#1,paid,Card\n#2,pending,Bank Deposit\n#2,,\n#3,voided,Card\n#3,,\n');
+  const r = json(orders, file(GA + '#1,1\n#2,1\n#3,1\n'));
+  assert.deepEqual(r.statuses.map(s => [s.name, s.inGa4, s.orders, s.waitingForPayment, s.countedAbove]),
+    [['paid', 1, 1, false, true], ['pending', 1, 1, true, false], ['voided', 1, 1, false, false]]);
+});
+
+test('waiting: every order pending is not called a wrong column', () => {
+  const list = shop('pending', 'pending'), r = cli(ordersFile(list), ga4File(list));
+  assert.match(r.out, /^No orders to compare: all 90 are cancelled, failed, pending or draft\./);
+  assert.match(r.out, /Without them: no orders to compare\.\n- With all of them: GA4 has 90 of 90/);
+});
+
+test('waiting: nothing is added without such orders', () => {
+  const r = json(example('orders.csv'), example('ga4.csv'));
+  assert.equal(r.waitingForPayment, null);
+  assert.doesNotMatch(r.report, /waiting for payment/);
+  assert.equal(json(file('Order ID\n1\n'), file(GA + '1,1\n')).statuses, null);
 });
