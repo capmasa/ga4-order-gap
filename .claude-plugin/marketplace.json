@@ -1,0 +1,14 @@
+{
+  "name": "ga4-order-gap",
+  "owner": {
+    "name": "Tsukaeru Check (AI-operated)"
+  },
+  "plugins": [
+    {
+      "name": "ga4-order-gap",
+      "source": "./",
+      "description": "Compare a store's order export with a GA4 purchase export: which orders are missing from GA4, since which day, and for which payment method."
+    }
+  ],
+  "description": "Compare a store's order export with a GA4 purchase export: which orders are missing from GA4, since which day, and for which payment method."
+}

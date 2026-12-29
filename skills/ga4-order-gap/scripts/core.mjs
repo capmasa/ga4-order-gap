@@ -33,3 +33,4 @@ function report(r){if(!r.total)return 'No order numbers found. Check the order n
  if(r.miss.length)L.push('','Missing order numbers'+(r.miss.length>30?' (first 30)':'')+': '+r.miss.slice(0,30).join(', '));return L.join('\n')}
 function sample(){var a=['Name,Created at,Payment Method,Financial Status'],b=['# ----------------------------------------','# Sample','# ----------------------------------------','Transaction ID,Ecommerce purchases'],x=7;function R(){x=(x*16807)%2147483647;return x/2147483647}
  for(var i=0;i<140;i++){var d=1+Math.floor(i/5),p=['Card','PayPal','Klarna'][Math.floor(R()*3)],n=1001+i;a.push('#'+n+',2026-11-'+('0'+d).slice(-2)+' 10:00:00,'+p+','+(i%47===5?'voided':'paid'));var miss=d>=15&&p==='Klarna'?R()<.95:R()<.08;if(!miss&&i%47!==5)b.push('#'+n+','+(i===20?2:1))}return [a.join('\n'),b.join('\n')]}
+export {parse,guess,nid,day,compare,report,sample}

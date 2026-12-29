@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sample } from '../skills/ga4-order-gap/scripts/core.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const scripts = join(root, 'skills/ga4-order-gap/scripts');
+const dir = mkdtempSync(join(tmpdir(), 'ga4-order-gap-'));
+let count = 0;
+const file = (text, name = `f${++count}.csv`) => { const p = join(dir, name); writeFileSync(p, text); return p; };
+const cli = (...args) => {
+  const r = spawnSync(process.execPath, [join(scripts, 'compare.mjs'), ...args], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+};
+const json = (...args) => { const r = cli(...args, '--json'); assert.equal(r.code, 0, r.err); return JSON.parse(r.out); };
+const fails = (r, pattern) => {
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.equal(r.out, '');
+  assert.equal(r.err.trim().split('\n').length, 1, r.err);
+  assert.match(r.err, pattern);
+};
+const example = n => join(root, 'examples', n);
+const GA = 'Transaction ID,Ecommerce purchases\n';
+
+test('the calculation is the code of the web page, unchanged', () => {
+  // SHA-256 of the same functions in https://tsukaeru-check.vercel.app/ordercheck on 2026-12-29
+  const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
+  const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
+  assert.equal(hash, 'b95bd873973cfa6386d0b6db0533b5836a258193fba5928591f46cad4dd71c29');
+});
+
+test('the example gives the text the web page gives', () => {
+  // examples/output.txt was written by the code of the web page
+  const [orders, ga4] = sample();
+  assert.equal(readFileSync(example('orders.csv'), 'utf8'), orders + '\n');
+  assert.equal(readFileSync(example('ga4.csv'), 'utf8'), ga4 + '\n');
+  const r = cli(example('orders.csv'), example('ga4.csv'));
+  assert.equal(r.code, 0);
+  assert.equal(r.out, readFileSync(example('output.txt'), 'utf8'));
+  assert.match(r.err, /Columns used: "Name", "Created at", "Payment Method", "Financial Status"/);
+});
+
+test('--json has the same numbers', () => {
+  const r = json(example('orders.csv'), example('ga4.csv'));
+  assert.deepEqual(r.orders, { total: 137, inGa4: 108, missing: 29, leftOut: 3 });
+  assert.deepEqual(r.startDay, { day: '2026-11-15', before: { inGa4: 64, orders: 68 }, from: { inGa4: 44, orders: 69 } });
+  assert.deepEqual(r.paymentMethods.filter(p => p.muchLower).map(p => p.name), ['Klarna']);
+  assert.equal(r.missingOrderNumbers.length, 29);
+  assert.equal(r.report + '\n', readFileSync(example('output.txt'), 'utf8'));
+});
+
+test('finds the columns of Shopify and WooCommerce exports', () => {
+  const ga4 = file(GA + '#1001,1\n5001,1\n');
+  const shopify = file('Name,Email,Financial Status,Paid at,Subtotal,Created at,Lineitem name,Billing Name,Payment Method,Id\n' +
+    '#1001,a@example.com,paid,2026-11-01 10:00:00 +0000,10,2026-11-01 10:00:00 +0000,Cup,Made Up,Card,9001\n' +
+    '#1001,a@example.com,,,,2026-11-01 10:00:00 +0000,Plate,,,\n' +
+    '#1002,b@example.com,paid,2026-11-02 10:00:00 +0000,10,2026-11-02 10:00:00 +0000,Cup,Made Up,Card,9002\n');
+  const s = json(shopify, ga4);
+  assert.deepEqual(s.columns, { order: 'Name', date: 'Paid at', payment: 'Payment Method', status: 'Financial Status', ga4: 'Transaction ID' });
+  assert.deepEqual(s.missingOrderNumbers, ['1002']);
+  const woo = file('Date,Order #,N. Revenue (formatted),Status,Customer,Customer type,Product(s),Items sold,Coupon(s),Net Sales,Attribution,Payment method\n' +
+    '2026-11-01 10:00:00,5001,$10,completed,Made Up,new,1× Cup,1,,10,Direct,Card\n' +
+    '2026-11-02 10:00:00,5002,$10,processing,Made Up,new,1× Cup,1,,10,Direct,PayPal\n');
+  const w = json(woo, ga4);
+  assert.deepEqual(w.columns, { order: 'Order #', date: 'Date', payment: 'Payment method', status: 'Status', ga4: 'Transaction ID' });
+  assert.deepEqual(w.missingOrderNumbers, ['5002']);
+});
+
+test('columns can be given by name, position or none', () => {
+  const orders = file('Ref,When,Paid with,Date\nA1,2026-11-01,Card,2025-01-01\nA2,2026-11-02,PayPal,2025-01-01\n');
+  const ga4 = file('Key,Ecommerce purchases\nA1,1\n');
+  const r = json(orders, ga4, '--order-col', 'ref', '--date-col', '2', '--payment-col', 'Paid with', '--ga4-col', '1');
+  assert.deepEqual(r.columns, { order: 'Ref', date: 'When', payment: 'Paid with', status: null, ga4: 'Key' });
+  assert.deepEqual(r.missingOrderNumbers, ['a2']);
+  assert.equal(json(orders, ga4, '--order-col', 'Ref', '--ga4-col', 'Key', '--date-col', 'none').dates, null);
+  fails(cli(orders, ga4, '--order-col', 'Nope'), /no column "Nope" \(--order-col\)\. Columns in the file: Ref, When/);
+});
+
+test('a missing column is named, with the fix', () => {
+  const orders = file('Ref,When\nA1,2026-11-01\n'), ga4 = file(GA + 'A1,1\n');
+  fails(cli(orders, ga4), /No order number column found in .*--order-col.*Columns in the file: Ref, When/);
+  fails(cli(file('Order ID\nA1\n'), file('Page,Views\n/x,1\n')), /No transaction ID column found in .*"Transaction ID".*--ga4-col/);
+  const r = json(file('Order ID\nA1\n'), ga4);
+  assert.equal(r.notes.length, 2);
+  assert.match(r.notes.join(), /No date column.*No payment method column/);
+});
+
+test('personal details in the file are not repeated', () => {
+  const ga4 = file(GA + '1,1\n');
+  const names = cli(file('Order ID,Name,Email\n1,Made Up,a@example.com\n2,Someone Else,b@example.com\n'), ga4);
+  fails(names, /"Name" .* does not hold order numbers/);
+  const headless = cli(file('77,Made Up,a@example.com\n78,Someone Else,b@example.com\n'), ga4);
+  fails(headless, /does not look like column names/);
+  for (const r of [names, headless]) assert.doesNotMatch(r.err, /Made Up|Someone|example\.com/);
+  const none = json(file('Order ID,Email\n8,a@example.com\n9,b@example.com\n'), ga4, '--order-col', 'Email');
+  assert.doesNotMatch(JSON.stringify(none), /example\.com/);
+});
+
+test('empty and broken input gives one line, not a stack trace', () => {
+  const orders = file('Order ID\n1\n'), ga4 = file(GA + '1,1\n');
+  fails(cli(file(''), ga4), /is empty/);
+  fails(cli(orders, file('\uFEFF\n\n')), /is empty/);
+  fails(cli(file(',,\n,,\n'), ga4), /is empty/);
+  fails(cli(orders, file(GA)), /no rows below the column names/);
+  fails(cli(file(Buffer.from('PK\x03\x04\x00\x00')), ga4), /not a plain UTF-8 CSV/);
+  fails(cli(join(dir, 'absent.csv'), ga4), /Cannot open absent\.csv \(ENOENT\)/);
+  fails(cli(orders), /Two files are needed/);
+  fails(cli(orders, ga4, '--wat'), /--wat/);
+  fails(cli(ga4, orders), /looks like the GA4 file/);
+  assert.equal(cli(file('Order ID,Note\n1,"never closed\n2,x\n'), ga4).code, 0);
+});
+
+test('quotes, commas and line breaks inside fields', () => {
+  const orders = file('\uFEFFOrder ID,Note,Payment Method,Date\r\n' +
+    '1,"Leave at door,\r\nring ""twice""",Card,2026-11-01\r\n' +
+    '2,"a, b","Card, saved",2026-11-02\r\n');
+  const r = json(orders, file('"Transaction ID","Ecommerce purchases"\r\n"1","1"\r\n'));
+  assert.equal(r.orders.total, 2);
+  assert.deepEqual(r.missingOrderNumbers, ['2']);
+  assert.deepEqual(r.paymentMethods.map(p => p.name).sort(), ['Card', 'Card, saved']);
+});
+
+test('several GA4 files are read as one', () => {
+  const orders = file('Order ID\n1\n2\n3\n');
+  const one = file('# Week 1\n' + GA + '1,1\n'), two = file('# Week 2\n' + GA + '2,1\n');
+  const r = json(orders, one, two);
+  assert.deepEqual(r.missingOrderNumbers, ['3']);
+  assert.equal(r.ga4.rows, 2);
+  fails(cli(orders, one, file('Date,Transaction ID\n2026-11-01,2\n')), /different columns/);
+});
+
+test('says so when dates cannot be read or a cancelled order is still counted', () => {
+  const ga4 = file(GA + '1,1\n');
+  assert.match(json(file('Order ID,Date\n1,11/05/2026\n'), ga4).notes.join(), /1 rows have a date in "Date" that could not be read/);
+  const multi = json(file('Name,Financial Status\n#1,paid\n#2,voided\n#2,\n'), ga4);
+  assert.match(multi.notes.join(), /1 cancelled.* still counted/);
+});

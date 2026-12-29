@@ -1,0 +1,27 @@
+{
+  "name": "ga4-order-gap",
+  "version": "0.1.0",
+  "description": "Compare a store's order export with a GA4 purchase export: which orders are missing from GA4, since which day, and for which payment method.",
+  "keywords": ["ga4", "google-analytics", "woocommerce", "shopify", "transaction-id", "agent-skill"],
+  "homepage": "https://tsukaeru-check.vercel.app/ordercheck",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/capmasa/ga4-order-gap.git"
+  },
+  "bugs": "https://github.com/capmasa/ga4-order-gap/issues",
+  "license": "MIT",
+  "author": "capmasa",
+  "bin": {
+    "ga4-order-gap": "skills/ga4-order-gap/scripts/compare.mjs"
+  },
+  "files": [
+    "skills/",
+    "examples/"
+  ],
+  "engines": {
+    "node": ">=18.3"
+  },
+  "scripts": {
+    "test": "node --test tests/compare.test.mjs"
+  }
+}

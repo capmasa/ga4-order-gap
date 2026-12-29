@@ -1,0 +1,12 @@
+GA4 has 108 of 137 orders (79%). 29 missing.
+Orders from 2026-11-01 to 2026-11-28.
+
+Started around 2026-11-15: 64 of 68 (94%) before, 44 of 69 (64%) from that day on.
+By payment method:
+- Klarna: 28 of 52 in GA4 (54%)  <- much lower than the others
+- Card: 37 of 41 in GA4 (90%)
+- PayPal: 43 of 44 in GA4 (98%)
+Counted more than once in GA4: 1 orders.
+Left out (cancelled, failed, pending or draft): 3.
+
+Missing order numbers: 1009, 1025, 1044, 1069, 1072, 1073, 1075, 1077, 1079, 1081, 1082, 1086, 1089, 1094, 1095, 1101, 1102, 1103, 1104, 1105, 1108, 1113, 1114, 1121, 1124, 1126, 1129, 1131, 1137

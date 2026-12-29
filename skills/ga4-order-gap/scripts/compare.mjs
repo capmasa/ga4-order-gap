@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+// Command line for core.mjs. Reads local files, prints the result, sends nothing.
+// Plain import names, so that an old Node reaches the version message below.
+import { readFileSync } from 'fs';
+import { basename } from 'path';
+import * as util from 'util';
+import { parse, guess, nid, day, compare, report } from './core.mjs';
+
+const HELP = `Usage: node compare.mjs orders.csv ga4.csv [more-ga4.csv ...] [options]
+
+Shows which store orders have no purchase in GA4, around which day the gap
+started, and whether one payment method is affected.
+
+  --order-col <name>    order number column in the orders file
+  --date-col <name>     order date column, or "none"
+  --payment-col <name>  payment method column, or "none"
+  --ga4-col <name>      transaction ID column in the GA4 file
+  --json                machine-readable result, with every missing order number
+  --help                this text
+
+A column can be given by its name or by its position (1 is the first).
+Columns are found automatically when these options are left out.`;
+
+class InputError extends Error {}
+const fail = message => { throw new InputError(message); };
+const quote = s => `"${s}"`;
+
+function read(path) {
+  const name = basename(path);
+  let bytes;
+  try { bytes = readFileSync(path); } catch (e) {
+    fail(`Cannot open ${name} (${e.code}). Check the path.`);
+  }
+  if (bytes.includes(0)) fail(`${name} is not a plain UTF-8 CSV file (it may be an Excel or UTF-16 file). Export it as CSV (UTF-8) and try again.`);
+  return bytes.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+function table(text, name) {
+  // core.mjs cannot handle a file with nothing but separators.
+  if (!/[^\s,;"]/.test(text)) fail(`${name} is empty. Export it again with at least one row.`);
+  const t = parse(text);
+  if (!t.rows.length) fail(`${name} has no rows below the column names. Export it again for dates that have orders.`);
+  return t;
+}
+
+const unnamed = head => /^column 1$/.test(head[0]);
+const looksLikeData = head => !unnamed(head) && head.some(h => /@|^\W?\d+([.,]\d+)?$|^\d{4}[-/.]\d/.test(h));
+
+// Column names go into error messages. If the first line is really an order,
+// it can hold personal details, so it is not repeated.
+function columns(head) {
+  if (unnamed(head)) return `The file has no column names, so give a position from 1 to ${head.length}.`;
+  if (looksLikeData(head)) return `The first line does not look like column names, so give a position from 1 to ${head.length}.`;
+  const names = head.filter(Boolean);
+  return `Columns in the file: ${names.slice(0, 80).join(', ')}${names.length > 80 ? ', ...' : ''}.`;
+}
+
+function pick(head, value, option, file) {
+  const same = head.findIndex(h => h.toLowerCase() === value.trim().toLowerCase());
+  if (same >= 0) return same;
+  if (/^\d+$/.test(value) && +value >= 1 && +value <= head.length) return +value - 1;
+  return fail(`${file} has no column ${quote(value)} (${option}). ${columns(head)}`);
+}
+
+// guess() answers 0 both for "first column" and for "not found".
+// An extra blank column in front tells the two apart.
+const guessId = head => head.length === 1 ? 0 : guess(['', ...head]).id - 1;
+
+function orderColumn(A, value, file) {
+  if (value) return pick(A.head, value, '--order-col', file);
+  const i = guessId(A.head);
+  if (i < 0) fail(`No order number column found in ${file}. Add --order-col "<column name>". ${columns(A.head)}`);
+  // "Name" is the order number in Shopify, but a person in many other exports.
+  if (/^name$/i.test(A.head[i]) && !A.rows.some(r => /\d/.test(r[i] || '')))
+    fail(`Column "Name" in ${file} does not hold order numbers. Add --order-col "<column name>". ${columns(A.head)}`);
+  return i;
+}
+
+function ga4Column(B, value, file) {
+  if (value) return pick(B.head, value, '--ga4-col', file);
+  let i = guessId(B.head);
+  if (i < 0) i = B.head.findIndex(h => /transa[ckç]|トランザク/i.test(h));
+  if (i < 0) fail(`No transaction ID column found in ${file}. In GA4 Explore, add the dimension "Transaction ID" to Rows and export again, or add --ga4-col "<column name>". ${columns(B.head)}`);
+  return i;
+}
+
+const optional = (head, value, option, file, guessed) =>
+  !value ? guessed : value.toLowerCase() === 'none' ? -1 : pick(head, value, option, file);
+
+function run(argv) {
+  if (!util.parseArgs) fail(`Node.js 18.3 or later is needed (this is ${process.version}). Install a newer version from https://nodejs.org.`);
+  let args;
+  const option = { type: 'string' };
+  try {
+    args = util.parseArgs({ args: argv, allowPositionals: true, options: {
+      'order-col': option, 'date-col': option, 'payment-col': option, 'ga4-col': option,
+      json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  } catch (e) { fail(`${e.message.split('\n')[0]} Run with --help to see the options.`); }
+  const o = args.values, [ordersPath, ...ga4Paths] = args.positionals;
+  if (o.help) return console.log(HELP);
+  if (!ga4Paths.length) fail('Two files are needed: node compare.mjs orders.csv ga4.csv (run with --help to see the options).');
+
+  const notes = [];
+  const ordersName = basename(ordersPath), ga4Name = basename(ga4Paths[0]);
+  const A = table(read(ordersPath), ordersName);
+  const parts = ga4Paths.map(p => {
+    const name = basename(p), text = read(p), t = table(text, name);
+    return { name, text, head: t.head, rows: t.rows.length };
+  });
+  for (const p of parts) if (p.head.join('|') !== parts[0].head.join('|'))
+    fail(`${p.name} and ${ga4Name} have different columns. Export every GA4 file from the same exploration.`);
+  if (parts.length > 1) for (const p of parts) if (p.rows >= 500)
+    notes.push(`${p.name} has ${p.rows} rows, so it may have been cut off at 500. Export shorter date ranges.`);
+  const B = table(parts.map(p => p.text).join('\n'), ga4Name);
+
+  const isGa4 = t => t.head.some(h => /ecommerce purchases/i.test(h));
+  if (isGa4(A) && !isGa4(B)) fail(`${ordersName} looks like the GA4 file. Give the orders file first, then the GA4 file.`);
+
+  const g = guess(A.head);
+  const c = {
+    id: orderColumn(A, o['order-col'], ordersName),
+    date: optional(A.head, o['date-col'], '--date-col', ordersName, g.date),
+    pay: optional(A.head, o['payment-col'], '--payment-col', ordersName, g.pay),
+    status: g.status,
+    tid: ga4Column(B, o['ga4-col'], ga4Name),
+  };
+  const r = compare(A, B, c);
+
+  if (looksLikeData(A.head)) notes.push(`The first line of ${ordersName} was taken as column names, but it looks like an order. That order is not counted.`);
+  if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
+  if (c.pay < 0 && !o['payment-col']) notes.push('No payment method column found, so there is no split by payment method. Add --payment-col if the file has one.');
+  if (c.date >= 0) {
+    const bad = A.rows.filter(x => x[c.date] && !day(x[c.date])).length;
+    if (bad) notes.push(`${bad} rows have a date in ${quote(A.head[c.date])} that could not be read, so the start day leaves them out. Use dates like 2026-11-05.`);
+  }
+  if (c.status >= 0) {
+    const rowsOf = new Map();
+    for (const x of A.rows) { const i = nid(x[c.id]); if (i) rowsOf.set(i, [...(rowsOf.get(i) || []), x[c.status] || '']); }
+    const both = [...rowsOf.values()].filter(s => s.includes('') && s.some(v => /cancel|void|fail|pending|draft|キャンセル|未払/i.test(v))).length;
+    if (both) notes.push(`${both} cancelled, failed, pending or draft orders have extra rows with no status. They are still counted as orders, and usually show up as missing.`);
+  }
+
+  const name = (t, i) => i < 0 ? null : t.head[i];
+  const used = { order: name(A, c.id), date: name(A, c.date), payment: name(A, c.pay), status: name(A, c.status), ga4: name(B, c.tid) };
+  if (!o.json) {
+    console.log(report(r));
+    const list = [used.order, used.date, used.payment, used.status].filter(x => x !== null).map(quote).join(', ');
+    console.error(`\nColumns used: ${list} in ${ordersName}; ${quote(used.ga4)} in ${ga4Name}.`);
+    for (const n of notes) console.error('Note: ' + n);
+    return;
+  }
+  // With no match at all the wrong column may have been read, so its values are not listed.
+  if (r.total && !r.hit) notes.push('No order number matches, so the numbers are not listed. The two files may use different numbers.');
+  console.log(JSON.stringify({
+    columns: used,
+    orders: { total: r.total, inGa4: r.hit, missing: r.miss.length, leftOut: r.skip },
+    dates: r.days.length ? { first: r.days[0], last: r.days[r.days.length - 1] } : null,
+    startDay: r.drop && {
+      day: r.drop.day,
+      before: { inGa4: r.drop.ah, orders: r.drop.an },
+      from: { inGa4: r.drop.bh, orders: r.drop.bn },
+    },
+    paymentMethods: r.pays.map(p => ({ name: p.name, inGa4: p.hit, orders: p.n, muchLower: p.bad, tooFewToJudge: p.n < 10 })),
+    ga4: { rows: r.rows, transactionIds: r.ga, notInOrders: r.extra, countedMoreThanOnce: r.dup },
+    missingOrderNumbers: r.hit ? r.miss : [],
+    notes,
+    report: report(r),
+  }, null, 2));
+}
+
+try { run(process.argv.slice(2)); } catch (e) {
+  if (!(e instanceof InputError)) throw e;
+  console.error('Error: ' + e.message);
+  process.exitCode = 2;
+}

@@ -1,0 +1,11 @@
+{
+  "name": "ga4-order-gap",
+  "version": "0.1.0",
+  "description": "Compare a store's order export with a GA4 purchase export: which orders are missing from GA4, since which day, and for which payment method.",
+  "homepage": "https://tsukaeru-check.vercel.app/ordercheck",
+  "repository": "https://github.com/capmasa/ga4-order-gap",
+  "license": "MIT",
+  "author": {
+    "name": "Tsukaeru Check (AI-operated)"
+  }
+}
