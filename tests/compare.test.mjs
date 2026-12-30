@@ -31,7 +31,7 @@ test('the calculation is the shared source of the web page, unchanged', () => {
   // SHA-256 of the calculation. The web page uses the same code, so change both together.
   const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
   const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
-  assert.equal(hash, 'f45541a12543926a3a66e573f0e32aa6713004a482547e66578aead187431925');
+  assert.equal(hash, '22bf34cebb98f7e32a6624af0a2dd19ff433dead6e82615bddd6610114fa1694');
 });
 
 test('the example gives the text the web page gives', () => {
@@ -76,7 +76,7 @@ test('columns can be given by name, position or none', () => {
   const ga4 = file('Key,Ecommerce purchases\nA1,1\n');
   const r = json(orders, ga4, '--order-col', 'ref', '--date-col', '2', '--payment-col', 'Paid with', '--ga4-col', '1');
   assert.deepEqual(r.columns, { order: 'Ref', date: 'When', payment: 'Paid with', status: null, ga4: 'Key' });
-  assert.deepEqual(r.missingOrderNumbers, ['a2']);
+  assert.deepEqual(r.missingOrderNumbers, ['A2']);
   assert.equal(json(orders, ga4, '--order-col', 'Ref', '--ga4-col', 'Key', '--date-col', 'none').dates, null);
   fails(cli(orders, ga4, '--order-col', 'Nope'), /no column "Nope" \(--order-col\)\. Columns in the file: Ref, When/);
 });
@@ -161,7 +161,8 @@ test('3: day and month order comes from a number above 12, or no start day is gi
     assert.match(r.report, /Start day not checked: .*day first or month first/);
     assert.doesNotMatch(r.notes.join(), /could not be read/);
   }
-  assert.match(dates('20261105', '20261113').notes.join(), /2 rows have a date in "Date" that could not be read/);
+  assert.deepEqual(dates('20261105', '20261113').dates, { first: '2026-11-05', last: '2026-11-13' });
+  assert.match(dates('20260230', '20261313').notes.join(), /2 rows have a date in "Date" that could not be read/);
 });
 
 test('4: a file with only separators is called empty', () => {
@@ -212,7 +213,7 @@ test('10: "First time purchasers" is not read as the number of purchases', () =>
   const orders = file('Order ID\n1\n2\n');
   const r = json(orders, file('Transaction ID,First time purchasers,Ecommerce purchases\n1,1,1\n2,0,1\n'));
   assert.deepEqual(r.orders, { total: 2, inGa4: 2, missing: 0, leftOut: 0 });
-  assert.equal(json(orders, file('Transaction ID,First time purchasers\n1,1\n2,0\n')).orders.missing, 0);
+  fails(cli(orders, file('Transaction ID,First time purchasers\n1,1\n2,0\n')), /purchase metric/);
 });
 
 // Orders waiting for payment. 90 made-up orders, 5 a day. Every third is a bank
@@ -277,4 +278,80 @@ test('waiting: nothing is added without such orders', () => {
   assert.equal(r.waitingForPayment, null);
   assert.doesNotMatch(r.report, /waiting for payment/);
   assert.equal(json(file('Order ID\n1\n'), file(GA + '1,1\n')).statuses, null);
+});
+
+const ids = 'Order ID\n';
+const dated = 'Order ID,Date\n1,20261101\n';
+const at = 'Transaction ID,Purchases,Date\n';
+const warning = 'The two files have not been verified to cover the same period and store.';
+for (const [label, a, b, pattern, ...options] of [
+  ['same input', GA+'1,1', GA+'1,1', /same CSV/],
+  ['missing metric', ids+'1', 'Transaction ID\n1', /purchase metric/],
+  ['metric without ID', ids+'1', 'Transactions\n1', /No transaction ID/],
+  ['possible customer', 'Name\nuser1', GA+'1,1', /customer names/],
+  ['disjoint dates', dated, at+'1,1,20261102', /do not overlap/],
+  ['hidden dates', dated, at+'1,1,2026-11-02', /do not overlap/, '--date-col', 'none'],
+  ['different shops', 'Order ID,Store ID\n1,a', GA.trim()+',Shop ID\n1,1,b', /store identifiers/],
+  ['half over seven days', dated+'2,20261102', at+'1,1,20261109\n2,1,20261102', /half/],
+  ['order case collision', ids+'Aa\naa', GA+'Aa,1', /letter case/],
+  ['GA case collision', ids+'Aa', GA+'Aa,1\naa,1', /letter case/],
+  ['order reused', dated+'1,20261102', GA+'1,1', /different dates/],
+  ['transaction reused', ids+'1', at+'1,1,20261101\n1,1,20261102', /different dates/],
+]) test(label, () => fails(cli(file(a), file(b), ...options, '--json'), pattern));
+
+for (const [metric, values] of [
+  ['Purchases','0'], ['Transactions','0'], ['Event count,Ecommerce purchases','1,0'],
+  ['Transactions,購入数','1,0'], ['Ecommerce purchases','invalid'],
+]) test('ignore non-purchases in '+metric, () => {
+  const r = json(file(ids+'1'), file('Transaction ID,'+metric+'\n1,'+values));
+  assert.equal(r.orders.inGa4, 0);
+  assert.equal(r.ga4.transactionIds, 0);
+});
+
+test('waiting uses positive counts only', () => {
+  const r = json(file('Order ID,Status\n1,on-hold\n2,paid'), file('Transaction ID,Transactions\n1,0\n2,1'));
+  assert.equal(r.waitingForPayment.inGa4, 0);
+  assert.equal(r.statuses[0].inGa4, 0);
+});
+
+test('case is significant across files', () => {
+  assert.deepEqual(json(file(ids+'Aa\n#2'), file(GA+'aa,1\n2.0,1')).missingOrderNumbers, ['Aa']);
+});
+
+test('zero matches prompts checks without exposing values', () => {
+  const r = json(file(ids+'Secret'), file(GA+'2,1'));
+  assert.match(r.report, /Check the selected ID columns, date range and store/);
+  assert.doesNotMatch(JSON.stringify(r), /Secret/);
+});
+
+test('warning directly below summary even with zero matches', () => {
+  for (const id of ['1','2']) assert.equal(json(file(dated), file(GA+id+',1')).report.split('\n')[1], warning);
+});
+
+test('exclude POS, drafts, renewals and flagged orders', () => {
+  const r = json(file('Order ID,Source,Test\n1,pos,no\n2,draft,no\n3,subscription_renewal,no\n4,web,yes\n5,web,no'), file(GA+'5,1'));
+  assert.deepEqual(r.orders, {total:1, inGa4:1, missing:0, leftOut:4});
+});
+
+test('ignore duplicates on excluded orders', () => {
+  assert.equal(json(file('Order ID,Status\n1,voided\n2,paid'), file(GA+'1,2\n2,1')).ga4.countedMoreThanOnce, 0);
+});
+
+test('mixed payment orders count only in total', () => {
+  const r = json(file('Order ID,Payment\n1,Card\n1,Cash'), file(GA+'1,1'));
+  assert.equal(r.orders.total, 1);
+  assert.deepEqual(r.paymentMethods, []);
+  assert.match(r.report, /multiple methods: 1/);
+});
+
+test('exactly seven days is allowed and verified ranges need no warning', () => {
+  const r = json(file(dated+'2,20261102'), file(at+'1,1,20261108\n2,1,20261102'));
+  assert.equal(r.orders.inGa4, 2);
+  assert.equal(r.report.includes(warning), false);
+});
+
+test('positive Transactions count with the metric first', () => {
+  const r = json(file(ids+'7'), file('Transactions,Transaction ID\n2,7'));
+  assert.equal(r.orders.inGa4, 1);
+  assert.equal(r.ga4.countedMoreThanOnce, 1);
 });
