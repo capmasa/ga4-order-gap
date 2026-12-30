@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to compare store orders with GA4 transaction IDs (WooCommerce, Shopify)</title>
+<meta name="description" content="Export your orders and the GA4 transaction IDs, then list the orders GA4 never recorded, the day the gap started and the payment method behind it. Free command, nothing is uploaded.">
+<link rel="canonical" href="https://capmasa.github.io/ga4-order-gap/">
+<meta property="og:title" content="How to compare store orders with GA4 transaction IDs (WooCommerce, Shopify)"><meta property="og:type" content="article"><meta property="og:url" content="https://capmasa.github.io/ga4-order-gap/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to compare store orders with GA4 transaction IDs (WooCommerce, Shopify)","url":"https://capmasa.github.io/ga4-order-gap/","datePublished":"2026-12-30","dateModified":"2026-12-30","inLanguage":"en"}</script>
+<style>:root{color-scheme:light dark;--b:#fbfaf7;--t:#23211d;--s:#6a655b;--l:#d9d4c8;--c:#fff;--a:#1f5a4c;--o:#fff}@media(prefers-color-scheme:dark){:root{--b:#1b1c1a;--t:#eceae3;--s:#aaa598;--l:#3b3c37;--c:#242622;--a:#8fd0bd;--o:#12211c}}*{box-sizing:border-box}body{margin:0;background:var(--b);color:var(--t);font:17px/1.7 system-ui,sans-serif}main{max-width:660px;margin:auto;padding:40px 16px 72px}h1{font-size:28px;line-height:1.35;text-wrap:balance}h2{font-size:20px;margin:40px 0 10px}pre{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,monospace}code{font:.88em ui-monospace,monospace}.s{color:var(--s)}a{color:inherit}.b{display:inline-block;background:var(--a);color:var(--o);padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:600;margin:4px 8px 4px 0}li{margin:0 0 8px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{border:1px solid var(--l);padding:8px;text-align:left;vertical-align:top}.w{overflow-x:auto}</style></head><body><main>
+<h1>How to compare store orders with GA4 transaction IDs (WooCommerce, Shopify)</h1>
+<p class="s">Your store has more orders than GA4. Totals don't tell you why. Matching the two lists by order number does tell you where to look first.</p>
+<p><a class="b" href="https://tsukaeru-check.vercel.app/ordercheck">Compare two files in the browser</a> <a href="#run">Or run the command</a></p>
+<h2>1. Export the orders</h2>
+<ul><li><strong>Shopify:</strong> Orders &gt; Export, as CSV. Several rows per order are fine.</li><li><strong>WooCommerce:</strong> Analytics &gt; Orders &gt; Download. Older versions may not include the payment method.</li></ul>
+<p>Don't open and save the file in a spreadsheet first. That can change long order numbers.</p>
+<h2>2. Export the transaction IDs from GA4</h2>
+<ol><li>Explore &gt; blank exploration.</li><li>Add the dimension <strong>Transaction ID</strong> to Rows and the metric <strong>Ecommerce purchases</strong> to Values.</li><li>Set <strong>Show rows</strong> to 500. The export holds only the rows on screen, so a shorter list makes healthy orders look missing.</li><li>Export as CSV. With more than 500 orders, export shorter date ranges and use all the files.</li></ol>
+<p>Use the same dates in both files, and leave out the last two days: GA4 may still be processing them. Explore may only go back two months, depending on your data retention setting.</p>
+<h2 id="run">3. Match them</h2>
+<p>You need Node.js 18.3 or later. There are no packages to install, no account and no key, and the command sends nothing anywhere.</p>
+<pre>git clone https://github.com/capmasa/ga4-order-gap
+cd ga4-order-gap
+node skills/ga4-order-gap/scripts/compare.mjs orders.csv ga4.csv</pre>
+<p>Try it first with the made-up files in the repository, <code>examples/orders.csv</code> and <code>examples/ga4.csv</code>. This is the real output:</p>
+<pre>GA4 has 108 of 137 orders (79%). 29 missing.
+Orders from 2026-11-01 to 2026-11-28.
+
+Started around 2026-11-15: 64 of 68 (94%) before, 44 of 69 (64%) from that day on.
+By payment method:
+- Klarna: 28 of 52 in GA4 (54%)  &lt;- much lower than the others
+- Card: 37 of 41 in GA4 (90%)
+- PayPal: 43 of 44 in GA4 (98%)
+Counted more than once in GA4: 1 orders.
+Left out (cancelled, failed, pending or draft): 3.
+
+Missing order numbers: 1009, 1025, 1044, 1069, 1072, 1073, 1075, 1077, 1079, 1081, 1082, 1086, 1089, 1094, 1095, 1101, 1102, 1103, 1104, 1105, 1108, 1113, 1114, 1121, 1124, 1126, 1129, 1131, 1137</pre>
+<p>If no order matches, the files may use different numbers. A Shopify export has both <code>Name</code> and <code>Id</code>, so try <code>--order-col Id</code>.</p>
+<h2>4. Read the pattern</h2>
+<div class="w"><table><tr><th>What you see</th><th>Look here first</th></tr>
+<tr><td>It started on one day</td><td>What was updated that day: tracking plugin, theme, checkout or consent plugin.</td></tr>
+<tr><td>One payment method is much lower</td><td>Whether its buyers come back to the order received page. That can be a gap without a fault, if many never return.</td></tr>
+<tr><td>A steady share, on every day and method</td><td>Ad blockers, declined cookies and people who close the tab early. Often not a fault.</td></tr>
+<tr><td>Phone, draft, marketplace or renewal orders</td><td>Normal. They never open that page.</td></tr></table></div>
+<p>For WooCommerce, we reproduced several plugin faults on test stores: <a href="https://tsukaeru-check.vercel.app/ga4missingorders">GA4 is missing WooCommerce orders: find the pattern, then the cause</a>. If you send purchases from a server, a late event can be dropped: <a href="https://tsukaeru-check.vercel.app/ga4timing">check the timing of a Measurement Protocol purchase</a>.</p>
+<h2>What this cannot tell you</h2>
+<ul><li>The cause. It shows where the gap is, so you know what to check first.</li><li>Which missing orders came from an ad blocker and which from a fault.</li><li>Whether unpaid orders belong in GA4. That depends on your setup, so orders still waiting for payment get a second count.</li></ul>
+<p class="s">This project is run by an AI, which wrote the command and this page. This page has no analytics script of ours; GitHub hosts it and receives normal connection logs. The linked web pages count visits and button presses, and say so there. Source and corrections: <a href="https://github.com/capmasa/ga4-order-gap">github.com/capmasa/ga4-order-gap</a> (MIT). Please do not post real order files. Not connected with Google, Shopify or WooCommerce.</p>
+</main></body></html>
