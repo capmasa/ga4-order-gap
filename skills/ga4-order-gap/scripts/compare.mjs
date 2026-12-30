@@ -4,7 +4,7 @@
 import { readFileSync } from 'fs';
 import { basename } from 'path';
 import * as util from 'util';
-import { parse, guess, order as dateOrder, day, compare, report, waiting, waitText } from './core.mjs';
+import { parse, guess, order as dateOrder, day, prepareFree, freeErrors, compare, report, waiting, waitText } from './core.mjs';
 
 const HELP = `Usage: node compare.mjs orders.csv ga4.csv [more-ga4.csv ...] [options]
 
@@ -77,8 +77,10 @@ function orderColumn(A, value, file) {
 
 function ga4Column(B, value, file) {
   if (value) return pick(B.head, value, '--ga4-col', file);
-  let i = guessId(B.head);
-  if (i < 0) i = B.head.findIndex(h => /transa[ckç]|トランザク/i.test(h));
+  const isCount = h => /^(transactions|トランザクション数|取引数)$/i.test(h);
+  let i = guessId(B.head.map(h => isCount(h) ? '' : h));
+  if (isCount(B.head[i])) i = -1;
+  if (i < 0) i = B.head.findIndex(h => !isCount(h) && /transa[ckç]|トランザク/i.test(h));
   if (i < 0) fail(`No transaction ID column found in ${file}. In GA4 Explore, add the dimension "Transaction ID" to Rows and export again, or add --ga4-col "<column name>". ${columns(B.head)}`);
   return i;
 }
@@ -104,6 +106,7 @@ function run(argv) {
   const A = table(read(ordersPath), ordersName);
   const parts = ga4Paths.map(p => {
     const name = basename(p), text = read(p), t = table(text, name);
+    if (JSON.stringify(A) === JSON.stringify(t)) fail(freeErrors.same);
     return { name, text, head: t.head, rows: t.rows.length };
   });
   for (const p of parts) if (p.head.join('|') !== parts[0].head.join('|'))
@@ -123,15 +126,23 @@ function run(argv) {
     status: g.status,
     tid: ga4Column(B, o['ga4-col'], ga4Name),
   };
-  const r = compare(A, B, c);
-  const w = waiting(A, B, c), waitLines = waitText(w);
-  const text = report(r) + (waitLines && '\n\n' + waitLines);
+  const prepared = prepareFree(A, B, c);
+  if (prepared.error) fail(freeErrors[prepared.error]);
+  const r = compare(A, B, c, prepared);
+  const w = waiting(A, B, c, prepared), waitLines = waitText(w);
+  // A misselected ID column can contain personal data. Suppress the list on zero matches.
+  let summary = report(r);
+  if (!r.hit) summary = summary.split('\nUnmatched order numbers:')[0];
+  if (!r.total && r.skip && !prepared.excluded.size)
+    summary = summary.replace(/^No orders to compare\. Orders left out: \d+\./,
+      'No orders to compare: all ' + r.skip + ' are cancelled, failed, pending or draft.');
+  const text = summary + (waitLines && '\n\n' + waitLines);
 
   if (looksLikeData(A.head)) notes.push(`The first line of ${ordersName} was taken as column names, but it looks like an order. That order is not counted.`);
   if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
   if (c.pay < 0 && !o['payment-col']) notes.push('No payment method column found, so there is no split by payment method. Add --payment-col if the file has one.');
   if (c.date >= 0) {
-    // The report itself explains dates like 11/05/26. This covers the rest, such as 20261105.
+    // The report itself explains dates like 11/05/26. This covers the rest, such as invalid calendar dates.
     const known = dateOrder(A.rows.map(x => x[c.date]));
     const bad = A.rows.filter(x => x[c.date] && !day(x[c.date], known) && !/\d[-/.]\d/.test(x[c.date])).length;
     if (bad) notes.push(`${bad} rows have a date in ${quote(A.head[c.date])} that could not be read, so the start day leaves them out. Use dates like 2026-11-05.`);
@@ -153,7 +164,7 @@ function run(argv) {
   };
   const count = x => ({ total: x.total, inGa4: x.hit, missing: x.miss.length, startDay: startDay(x), muchLower: x.pays.filter(p => p.bad).map(p => p.name) });
   // With no match at all the wrong column may have been read, so its values are not listed.
-  if (r.total && !r.hit) notes.push('No order number matches, so the numbers are not listed. The two files may use different numbers.');
+  if (r.total && !r.hit) notes.push('No order number matches, so the numbers are not listed. Check the selected ID columns, date range and store.');
   console.log(JSON.stringify({
     columns: used,
     orders: { total: r.total, inGa4: r.hit, missing: r.miss.length, leftOut: r.skip },
