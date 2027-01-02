@@ -14,6 +14,7 @@ started, and whether one payment method is affected.
   --order-col <name>    order number column in the orders file
   --date-col <name>     order date column, or "none"
   --payment-col <name>  payment method column, or "none"
+  --status-col <name>   order status column, or "none"
   --ga4-col <name>      transaction ID column in the GA4 file
   --json                machine-readable result, with every missing order number
   --help                this text
@@ -37,6 +38,7 @@ function read(path) {
 
 function table(text, name) {
   const t = parse(text);
+  if (t.broken) fail(`${name} has a quotation mark that is not closed correctly, so rows could be lost. Export it again, or fix that row.`);
   if (!t.head.length) fail(`${name} is empty. Export it again with at least one row.`);
   if (!t.rows.length) fail(`${name} has no rows below the column names. Export it again for dates that have orders.`);
   return t;
@@ -94,7 +96,7 @@ function run(argv) {
   const option = { type: 'string' };
   try {
     args = util.parseArgs({ args: argv, allowPositionals: true, options: {
-      'order-col': option, 'date-col': option, 'payment-col': option, 'ga4-col': option,
+      'order-col': option, 'date-col': option, 'payment-col': option, 'status-col': option, 'ga4-col': option,
       json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
   } catch (e) { fail(`${e.message.split('\n')[0]} Run with --help to see the options.`); }
   const o = args.values, [ordersPath, ...ga4Paths] = args.positionals;
@@ -123,7 +125,7 @@ function run(argv) {
     id: orderColumn(A, o['order-col'], ordersName),
     date: optional(A.head, o['date-col'], '--date-col', ordersName, g.date),
     pay: optional(A.head, o['payment-col'], '--payment-col', ordersName, g.pay),
-    status: g.status,
+    status: optional(A.head, o['status-col'], '--status-col', ordersName, g.status),
     tid: ga4Column(B, o['ga4-col'], ga4Name),
   };
   const prepared = prepareFree(A, B, c);
@@ -141,6 +143,10 @@ function run(argv) {
   if (looksLikeData(A.head)) notes.push(`The first line of ${ordersName} was taken as column names, but it looks like an order. That order is not counted.`);
   if (c.date < 0 && !o['date-col']) notes.push('No date column found, so there is no start day. Add --date-col if the file has one.');
   if (c.pay < 0 && !o['payment-col']) notes.push('No payment method column found, so there is no split by payment method. Add --payment-col if the file has one.');
+  if (c.status < 0 && !o['status-col']) {
+    const i = A.head.findIndex((h, k) => k !== c.id && k !== c.pay && /stat(e|us)|状態|状況|ステータス/i.test(h) && A.rows.some(x => /^(cancell?ed|void(ed)?|failed|draft|キャンセル|取消)/i.test((x[k] || '').trim())));
+    if (i >= 0) notes.push(`Column ${quote(A.head[i])} has cancelled, failed or draft orders, but they are counted as normal orders. Add --status-col "${A.head[i]}" to leave them out.`);
+  }
   if (c.date >= 0) {
     // The report itself explains dates like 11/05/26. This covers the rest, such as invalid calendar dates.
     const known = dateOrder(A.rows.map(x => x[c.date]));

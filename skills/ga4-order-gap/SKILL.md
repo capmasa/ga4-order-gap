@@ -25,7 +25,7 @@ An order export holds names, emails and addresses. **Do not open, print or searc
 
    The orders file comes first. Several GA4 files can follow it, for example one per week.
 
-3. **Check the "Columns used" line** and any "Note" lines below the result. If a column is wrong or missing, choose one with `--order-col`, `--date-col`, `--payment-col` or `--ga4-col`, by name or by position. An error message says which column is missing and lists the column names, so there is no need to open the file.
+3. **Check the "Columns used" line** and any "Note" lines below the result. If a column is wrong or missing, choose one with `--order-col`, `--date-col`, `--payment-col`, `--status-col` or `--ga4-col`, by name or by position. An error message says which column is missing and lists the column names, so there is no need to open the file.
 
 4. **If no order matches**, the two files probably use different numbers. A Shopify export has both `Name` (such as #1001) and `Id`, so try `--order-col Id`.
 

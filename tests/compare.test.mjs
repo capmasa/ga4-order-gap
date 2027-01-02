@@ -31,7 +31,7 @@ test('the calculation is the shared source of the web page, unchanged', () => {
   // SHA-256 of the calculation. The web page uses the same code, so change both together.
   const core = readFileSync(join(scripts, 'core.mjs'), 'utf8');
   const hash = createHash('sha256').update(core.slice(0, core.lastIndexOf('export {')).trim()).digest('hex');
-  assert.equal(hash, '22bf34cebb98f7e32a6624af0a2dd19ff433dead6e82615bddd6610114fa1694');
+  assert.equal(hash, '9fc98db866b9ee8ccaf6e62f66884d5eac6a373f9a491a16e90c7b0aeab03db9');
 });
 
 test('the example gives the text the web page gives', () => {
@@ -112,7 +112,7 @@ test('empty and broken input gives one line, not a stack trace', () => {
   fails(cli(orders), /Two files are needed/);
   fails(cli(orders, ga4, '--wat'), /--wat/);
   fails(cli(ga4, orders), /looks like the GA4 file/);
-  assert.equal(cli(file('Order ID,Note\n1,"never closed\n2,x\n'), ga4).code, 0);
+  fails(cli(file('Order ID,Note\n1,"never closed\n2,x\n'), ga4), /not closed correctly/);
 });
 
 test('quotes, commas and line breaks inside fields', () => {
@@ -354,4 +354,26 @@ test('positive Transactions count with the metric first', () => {
   const r = json(file(ids+'7'), file('Transactions,Transaction ID\n2,7'));
   assert.equal(r.orders.inGa4, 1);
   assert.equal(r.ga4.countedMoreThanOnce, 1);
+});
+
+test('a quotation mark that is not closed stops the comparison instead of losing rows', () => {
+  const ga = file(GA + '1001,1\n1003,1\n');
+  const head = 'Order Number,Order Status,Date\n1001,completed,2026-12-01\n';
+  fails(cli(file(head + '1002,"completed,2026-12-02\n1003,completed,2026-12-03\n1004,completed,2026-12-04\n'), ga), /not closed correctly/);
+  fails(cli(file(head + '1002,"completed,2026-12-02\n1003,"completed,2026-12-03\n1004,completed,2026-12-04\n'), ga), /not closed correctly/);
+  fails(cli(file(head + '1003,completed,2026-12-03\n'), file(GA + '1001,1\n"1003,1\n')), /not closed correctly/);
+});
+
+test('valid quotes still work: line breaks, doubled quotes, inch marks and spaces', () => {
+  const r = json(file('Order Number,Note,Date\n1001,"two\nlines, and ""quotes""",2026-12-01\n1002,TV 24",2026-12-02\n1003,"ok" ,2026-12-03\n'), file(GA + '1001,1\n1003,1\n'));
+  assert.deepEqual([r.orders.total, r.orders.inGa4, r.missingOrderNumbers], [3, 2, ['1002']]);
+});
+
+test('a status column with an unusual name is pointed out and can be chosen', () => {
+  const o = file('Order Number,State,Date\n1001,completed,2026-12-01\n1002,Cancelled,2026-12-02\n1003,completed,2026-12-03\n'), ga = file(GA + '1001,1\n1003,1\n');
+  const a = json(o, ga);
+  assert.equal(a.orders.total, 3);
+  assert.ok(a.notes.some(n => /--status-col "State"/.test(n)));
+  const b = json(o, ga, '--status-col', 'State');
+  assert.deepEqual([b.orders.total, b.orders.leftOut, b.orders.missing], [2, 1, 0]);
 });

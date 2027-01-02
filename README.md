@@ -72,6 +72,7 @@ Use the same dates for both. Leave out the last two days, because GA4 may still 
 | `--order-col` | Order number column in the orders file |
 | `--date-col` | Order date column, or `none` |
 | `--payment-col` | Payment method column, or `none` |
+| `--status-col` | Order status column, or `none`. Cancelled, failed and draft orders are left out |
 | `--ga4-col` | Transaction ID column in the GA4 file |
 | `--json` | Structured result, with every missing order number (the text lists the first 30) |
 

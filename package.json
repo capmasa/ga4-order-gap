@@ -1,6 +1,6 @@
 {
   "name": "ga4-order-gap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Compare a store's order export with a GA4 purchase export: which orders are missing from GA4, since which day, and for which payment method.",
   "keywords": ["ga4", "google-analytics", "woocommerce", "shopify", "transaction-id", "agent-skill"],
   "homepage": "https://tsukaeru-check.vercel.app/ordercheck",

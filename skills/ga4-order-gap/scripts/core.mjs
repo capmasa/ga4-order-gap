@@ -1,14 +1,15 @@
 function parse(t){t=String(t||'').replace(/^\uFEFF/,'').split(/\r?\n/).filter(function(l){return !/^\s*#( |-|$)/.test(l)}).join('\n').trim();if(!t)return {head:[],rows:[]};
  var l=t.split('\n')[0],d=['\t',';',','].map(function(c){return [l.split(c).length,c]}).sort(function(a,b){return b[0]-a[0]})[0];d=d[0]>1?d[1]:',';
- var R=[],r=[],c='',q=false;for(var i=0;i<t.length;i++){var x=t[i];if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&c==='')q=true;else if(x===d){r.push(c);c=''}else if(x==='\n'){r.push(c);R.push(r);r=[];c=''}else c+=x}
- r.push(c);R.push(r);R=R.map(function(z){return z.map(function(s){return s.trim()})}).filter(function(z){return z.some(Boolean)});
- if(!R.length)return {head:[],rows:[]};var hh=R[0].join('|');R=R.filter(function(z,i){return !i||z.join('|')!==hh});var h=R[0],has=h.some(function(s){return /[a-z\u3040-\u9fff]{3}/i.test(s)})&&!(h.length===1&&/\d/.test(h[0]));return has?{head:h,rows:R.slice(1)}:{head:h.map(function(_,i){return 'column '+(i+1)}),rows:R}}
+ var R=[],r=[],c='',q=false,e=false,bad=false;for(var i=0;i<t.length;i++){var x=t[i];if(!q&&e){if(x===d||x==='\n')e=false;else if(x.trim())bad=true}if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else{q=false;e=true}}else c+=x}else if(x==='"'&&c==='')q=true;else if(x===d){r.push(c);c=''}else if(x==='\n'){r.push(c);R.push(r);r=[];c=''}else c+=x}
+ r.push(c);R.push(r);if(q)bad=true;R=R.map(function(z){return z.map(function(s){return s.trim()})}).filter(function(z){return z.some(Boolean)});
+ if(!R.length)return {head:[],rows:[]};var hh=R[0].join('|');R=R.filter(function(z,i){return !i||z.join('|')!==hh});var h=R[0],has=h.some(function(s){return /[a-z\u3040-\u9fff]{3}/i.test(s)})&&!(h.length===1&&/\d/.test(h[0]));var T=has?{head:h,rows:R.slice(1)}:{head:h.map(function(_,i){return 'column '+(i+1)}),rows:R};if(bad)T.broken=true;return T}
 function guess(h){function f(){for(var k=0;k<arguments.length;k++){for(var i=0;i<h.length;i++)if(arguments[k].test(h[i]))return i}return -1}
  var id=f(/^transaction[ _]?id$/i,/^order[ _]?(number|no\.?|name|#)$/i,/^order[ _]?id$/i,/^(注文番号|受注番号|注文ID|取引 ?ID)$/i,/^order$/i,/^name$/i,/order|transaction|注文|取引/i);
  return {id:id<0?0:id,date:f(/^created at$/i,/^(order date|date created|注文日時?|受注日時?)$/i,/^(date|paid at)$/i,/date|created|日時|日付/i),pay:f(/^(payment method|payment method title|payment|支払い?方法|決済方法)$/i,/payment.*(method|title)|支払|決済/i),status:f(/^(financial status|order status|status|ステータス|注文状況|決済状況|支払い状況|注文ステータス|決済ステータス)$/i)}}
 function nid(s){return String(s||'').trim().replace(/^#/,'').replace(/^(\d+)\.0$/,'$1').toLowerCase()}
 // The kit passes normalized rows to compare(). The free pages validate their raw CSVs here.
 function prepareFree(A,B,c){
+  if(A.broken||B.broken)return {error:'quotes'};
   if(JSON.stringify(A)===JSON.stringify(B))return {error:'same'};
   var metrics=[/^(e-?commerce purchases|e ?コマース購入数?)$/i,/^(purchases|購入数)$/i,
     /^(transactions|取引数|トランザクション数)$/i,/^(event count|イベント数)$/i];
@@ -123,6 +124,7 @@ function compare(A,B,c,m,free){var key=free?free.id:nid,readDay=free?freeDay:day
  return {rows:B.rows.length,total:K.length,hit:hit,miss:miss,pays:pays,drop:best,skip:skip,extra:ex,dup:dup,ga:Object.keys(t).length,days:ds,amb:amb,unverified:free&&free.unverified,mixed:K.filter(function(i){return o[i].mixed}).length}}
 function pc(a,n){return n?Math.round(100*a/n)+'%':'n/a'}
 var freeErrors={
+  quotes:'A quotation mark in one CSV is not closed correctly, so rows could be lost. Export the file again, or fix that row, before comparing.',
   same:'Both inputs contain the same CSV. Choose separate order and GA4 exports.',
   metric:'The GA4 CSV needs a purchase metric such as Ecommerce purchases.',
   name:'The selected Name column could contain customer names. Choose an order number column.',
